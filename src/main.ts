@@ -1,5 +1,4 @@
-import EC from 'easemob-websdk';
-import { conn, log } from './easemob';
+import { client, log } from './easemob';
 
 // 挂载到 window 供 HTML 内联调用
 declare global {
@@ -9,7 +8,7 @@ declare global {
   }
 }
 
-window.login = function () {
+window.login = async function () {
   const userId = (document.getElementById('userId') as HTMLInputElement).value.trim();
   const token = (document.getElementById('token') as HTMLInputElement).value.trim();
   if (!userId || !token) {
@@ -17,35 +16,31 @@ window.login = function () {
     return;
   }
   log(`[登录] 正在登录 ${userId}...`);
-  conn.open({ user: userId, agoraToken: token });
+  try {
+    await client.login({ userId, token });
+    log('[登录] 成功');
+  } catch (err) {
+    log(`[错误] 登录失败：${String(err)}`);
+  }
 };
 
-window.sendMsg = function () {
-  const chatType = (document.getElementById('chatType') as HTMLSelectElement).value as
+window.sendMsg = async function () {
+  const conversationType = (document.getElementById('chatType') as HTMLSelectElement).value as
     | 'singleChat'
-    | 'groupChat'
-    | 'chatRoom';
-  const targetId = (document.getElementById('targetId') as HTMLInputElement).value.trim();
+    | 'groupChat';
+  const conversationId = (document.getElementById('targetId') as HTMLInputElement).value.trim();
   const content = (document.getElementById('msgContent') as HTMLInputElement).value.trim();
 
-  if (!targetId || !content) {
+  if (!conversationId || !content) {
     log('[错误] 请输入目标 ID 和消息内容');
     return;
   }
 
-  // roomType: chatRoom=true, 其余=false
-  const isRoom = chatType === 'chatRoom';
-  const isGroup = chatType === 'groupChat';
-
-  const id = conn.getUniqueId();
-  const msg = new EC.message('txt', id);
-  msg.set({
-    msg: content,
-    to: targetId,
-    roomType: isRoom,
-    group: isGroup ? targetId : undefined,
-  });
-
-  conn.send(msg.body);
-  log(`[发送][${chatType}] → ${targetId}: ${content}`);
+  try {
+    const msg = client.chatManager.createTextMessage({ conversationId, conversationType, content });
+    await client.chatManager.sendMessage(msg);
+    log(`[发送][${conversationType}] → ${conversationId}: ${content}`);
+  } catch (err) {
+    log(`[错误] 发送失败：${String(err)}`);
+  }
 };

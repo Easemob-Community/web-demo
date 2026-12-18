@@ -8,7 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "easemob-websdk": "^4.10.0"
+    "easemob-websdk": "^5.2.1"
   },
   "devDependencies": {
     "typescript": "^5.4.0",

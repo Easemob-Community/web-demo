@@ -1,14 +1,13 @@
-import EC from 'easemob-websdk';
+import { ChatClient, ChatManager } from 'easemob-websdk';
 
 const appKey = import.meta.env.VITE_EASEMOB_APP_KEY as string;
 
-export const conn = new EC.connection({ appKey });
+export const client = ChatClient.init({ appKey, managers: [ChatManager] });
 
-conn.listen({
-  onOpened: () => log('[SDK] 连接成功'),
-  onClosed: () => log('[SDK] 连接已关闭'),
-  onTextMessage: (msg: unknown) => log(`[消息] ${JSON.stringify(msg)}`),
-  onError: (err: unknown) => log(`[错误] ${JSON.stringify(err)}`),
+client.addEventHandler('web-demo', {
+  onConnected: () => log('[SDK] 连接成功'),
+  onDisconnected: () => log('[SDK] 连接已断开'),
+  onMessage: (msg) => log(`[消息] ${JSON.stringify(msg)}`),
 });
 
 export function log(text: string) {
