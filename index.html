@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Easemob Web Demo</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { font-family: system-ui, sans-serif; padding: 24px; background: #f5f5f5; }
+      h1 { margin-bottom: 20px; color: #333; }
+      .section { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+      .section h2 { font-size: 14px; color: #666; margin-bottom: 12px; }
+      input, select { width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+      button { padding: 8px 16px; background: #0366d6; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+      button:hover { background: #0256c0; }
+      #log { background: #1e1e1e; color: #d4d4d4; font-family: monospace; font-size: 12px; padding: 12px; border-radius: 4px; height: 200px; overflow-y: auto; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Easemob Web Demo</h1>
+
+    <div class="section">
+      <h2>登录</h2>
+      <input id="userId" placeholder="用户 ID" />
+      <input id="token" placeholder="Token" />
+      <button onclick="login()">登录</button>
+    </div>
+
+    <div class="section">
+      <h2>发送消息</h2>
+      <select id="chatType">
+        <option value="singleChat">单聊</option>
+        <option value="groupChat">群聊</option>
+        <option value="chatRoom">聊天室</option>
+      </select>
+      <input id="targetId" placeholder="目标 ID（用户/群组/聊天室）" />
+      <input id="msgContent" placeholder="消息内容" />
+      <button onclick="sendMsg()">发送</button>
+    </div>
+
+    <div class="section">
+      <h2>日志</h2>
+      <div id="log"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
