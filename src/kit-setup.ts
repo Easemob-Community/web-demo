@@ -1,8 +1,8 @@
 // web-demo 的 emkit 接入配置：
 // 1. 由 demo 负责初始化环信 5.x SDK（easemob-websdk）；
 // 2. 通过 defaultKit.setup(client, { tokenProvider }) 接入 UIKit；
-// 3. 演示全部扩展能力：加号面板自定义按钮（红包/投票/收藏）、后续期事件提示（下期见）、
-//    业务侧 contact.searchUser 模糊搜索覆写。
+// 3. 真实登录模式下 contact.searchUser 对接 server-demo 真模糊搜索；
+// 4. 离线预览模式预置演示好友、群聊与会话，便于免服务端直接体验全部桌面 UI。
 
 import {
   ChatClient,
@@ -25,7 +25,7 @@ import {
   registerVuePages,
   type SdkClientLike,
 } from '@emkit/vue'
-import { renewEasemobToken } from './api'
+import { renewEasemobToken, searchUsersOnServer } from './api'
 
 /** 全局 Toast 回调，由 App.vue 注入 */
 export type ToastFn = (text: string) => void
@@ -34,10 +34,22 @@ let currentSessionToken = ''
 let cachedImToken = ''
 let sdkClientInstance: SdkClientLike | null = null
 
+/** 离线预览模式下的演示用户池 */
+const OFFLINE_DEMO_USERS = [
+  { userId: 'alice', nickname: 'Alice（演示好友）', avatarUrl: '' },
+  { userId: 'bob', nickname: 'Bob（研发同事）', avatarUrl: '' },
+  { userId: 'charlie', nickname: 'Charlie（产品经理）', avatarUrl: '' },
+]
+
 /** 写入当前 App 登录态与初始 IM Token，供 tokenProvider 登录与续期使用 */
 export function setAuthTokens(imToken: string, sessionToken: string): void {
   cachedImToken = imToken
   currentSessionToken = sessionToken
+}
+
+/** 读取当前 AppSessionToken（供 App.vue 修改个人资料使用） */
+export function getSessionToken(): string {
+  return currentSessionToken
 }
 
 /** 获取或初始化真实环信 Web SDK 5.x 客户端 */
@@ -54,6 +66,27 @@ export function ensureSdkClient(appKeyOverride?: string): SdkClientLike {
   })
   sdkClientInstance = client as unknown as SdkClientLike
   return sdkClientInstance
+}
+
+/** 将个人昵称、头像与签名同步更新到环信 SDK 用户属性（真实登录模式下调用） */
+export async function syncOwnInfoToSdk(profile: {
+  nickname: string
+  avatarUrl: string
+  signature: string
+}): Promise<void> {
+  const client = sdkClientInstance as
+    | { userInfoManager?: { updateOwnInfo?: (p: Record<string, string>) => Promise<unknown> } }
+    | null
+  if (!client?.userInfoManager?.updateOwnInfo) return
+  try {
+    await client.userInfoManager.updateOwnInfo({
+      nickname: profile.nickname,
+      avatarurl: profile.avatarUrl,
+      sign: profile.signature,
+    })
+  } catch {
+    // 环信侧用户属性同步失败不阻塞本地 server-demo 保存
+  }
 }
 
 /** 初始化 emkit 并绑定 demo 扩展点（支持真实 SDK 模式与无服务器离线预览模式） */
@@ -124,7 +157,7 @@ export function initDemoKit(options: { offlinePreview?: boolean; appKey?: string
     if (state) toast(`连接状态：${state}`)
   })
   defaultKit.events.on(EventNames.flowCompleted, (payload) => {
-    const p = payload as { flow?: string; output?: Record<string, unknown> } | undefined
+    const p = payload as { flow?: string } | undefined
     if (p?.flow === FlowNames.contactAddFlow) {
       toast('好友申请已发送')
     } else if (p?.flow === FlowNames.groupCreateFlow) {
@@ -132,20 +165,44 @@ export function initDemoKit(options: { offlinePreview?: boolean; appKey?: string
     }
   })
 
-  // 演示 3：业务侧 override 搜索操作（实际项目可对接 server-demo 模糊搜索）
+  // 演示 3：真模糊搜索——真实登录模式查 server-demo SQLite，离线模式过滤本地演示用户
   defaultKit.override(Ops.contactSearchUser, async (input) => {
     const kw = input.keyword.trim()
     if (!kw) return { items: [] }
-    return {
-      items: [
-        { userId: kw, nickname: `${kw}（搜索结果）` },
-      ],
+    if (!offlinePreview && currentSessionToken) {
+      const users = await searchUsersOnServer(currentSessionToken, kw)
+      return {
+        items: users.map((u) => ({
+          userId: u.userId,
+          nickname: u.nickname || u.username,
+          avatarUrl: u.avatarUrl || undefined,
+        })),
+      }
     }
+    const lower = kw.toLowerCase()
+    const matched = OFFLINE_DEMO_USERS.filter(
+      (u) => u.userId.toLowerCase().includes(lower) || u.nickname.toLowerCase().includes(lower)
+    )
+    return { items: matched }
   })
 
-  // 离线预览模式：预置演示会话与消息，方便无 server-demo 时直接体验全部 UI
+  // 离线预览模式：预置演示会话、好友与群聊，方便免 server-demo 直接体验完整桌面交互
   if (offlinePreview) {
     const now = Date.now()
+    defaultKit.override(Ops.contactLoadList, async () => ({
+      items: OFFLINE_DEMO_USERS,
+    }))
+    defaultKit.override(Ops.groupLoadJoined, async () => ({
+      items: [
+        {
+          groupId: 'group_dev',
+          name: 'UIKit 5.x 研发群',
+          description: '环信 UIKit 5.x 六端联合研发群',
+          ownerId: 'demo_user',
+          memberCount: 4,
+        },
+      ],
+    }))
     defaultKit.override(Ops.conversationLoadList, async () => ({
       items: [
         {
