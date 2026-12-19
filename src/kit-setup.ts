@@ -17,6 +17,7 @@ import {
   ConversationType,
   defaultKit,
   EventNames,
+  FlowNames,
   MessageDirection,
   MessageStatus,
   MessageType,
@@ -121,6 +122,14 @@ export function initDemoKit(options: { offlinePreview?: boolean; appKey?: string
   defaultKit.events.on(EventNames.connectionChanged, (payload) => {
     const state = (payload as { state?: string } | undefined)?.state
     if (state) toast(`连接状态：${state}`)
+  })
+  defaultKit.events.on(EventNames.flowCompleted, (payload) => {
+    const p = payload as { flow?: string; output?: Record<string, unknown> } | undefined
+    if (p?.flow === FlowNames.contactAddFlow) {
+      toast('好友申请已发送')
+    } else if (p?.flow === FlowNames.groupCreateFlow) {
+      toast('群聊创建成功')
+    }
   })
 
   // 演示 3：业务侧 override 搜索操作（实际项目可对接 server-demo 模糊搜索）
