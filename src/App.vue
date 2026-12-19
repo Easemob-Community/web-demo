@@ -154,10 +154,47 @@
 
 <script setup lang="ts">
 // web-demo 主界面：演示 server-demo 登录注册、个人资料（昵称/头像/签名）修改、KitHost 挂载与 Toast 提示
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { defaultKit, KitHost } from '@emkit/vue'
-import { loginAccount, registerAccount, updateMyProfile } from './api'
+import { fetchMyProfile, loginAccount, registerAccount, renewEasemobToken, updateMyProfile } from './api'
 import { getSessionToken, initDemoKit, setAuthTokens, syncOwnInfoToSdk } from './kit-setup'
+
+const AUTH_STORAGE_KEY = 'emkit_web_demo_auth'
+
+interface PersistedAuth {
+  offlineMode: boolean
+  easemobUserId: string
+  appKey: string
+  sessionToken: string
+  nickname: string
+  avatarUrl: string
+  signature: string
+}
+
+function savePersistedAuth(data: PersistedAuth): void {
+  try {
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data))
+  } catch {
+    // 忽略隐私模式下 localStorage 写入失败
+  }
+}
+
+function loadPersistedAuth(): PersistedAuth | null {
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY)
+    return raw ? (JSON.parse(raw) as PersistedAuth) : null
+  } catch {
+    return null
+  }
+}
+
+function clearPersistedAuth(): void {
+  try {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+}
 
 const PRESET_AVATARS = [
   { label: '翡翠绿', url: 'https://api.dicebear.com/9.x/thumbs/svg?seed=emerald' },
@@ -233,6 +270,15 @@ async function onSaveProfile(): Promise<void> {
       myProfile.signature = next.signature
     }
     profileModalOpen.value = false
+    const cached = loadPersistedAuth()
+    if (cached) {
+      savePersistedAuth({
+        ...cached,
+        nickname: myProfile.nickname,
+        avatarUrl: myProfile.avatarUrl,
+        signature: myProfile.signature,
+      })
+    }
     pushToast('个人资料已保存')
   } catch (err) {
     pushToast(err instanceof Error ? err.message : String(err))
@@ -275,6 +321,15 @@ async function onLogin(): Promise<void> {
     myProfile.nickname = res.nickname || res.easemobUserId
     myProfile.avatarUrl = res.avatarUrl || ''
     myProfile.signature = res.signature || ''
+    savePersistedAuth({
+      offlineMode: false,
+      easemobUserId: res.easemobUserId,
+      appKey: res.appKey,
+      sessionToken: res.sessionToken,
+      nickname: myProfile.nickname,
+      avatarUrl: myProfile.avatarUrl,
+      signature: myProfile.signature,
+    })
     pushToast(`登录成功：${myProfile.nickname}`)
   } catch (err) {
     authError.value = err instanceof Error ? err.message : String(err)
@@ -291,10 +346,20 @@ async function onEnterOfflinePreview(): Promise<void> {
   myProfile.nickname = '演示用户'
   myProfile.avatarUrl = ''
   myProfile.signature = '环信 UIKit 5.x 体验中'
+  savePersistedAuth({
+    offlineMode: true,
+    easemobUserId: 'demo_user',
+    appKey: '',
+    sessionToken: '',
+    nickname: myProfile.nickname,
+    avatarUrl: myProfile.avatarUrl,
+    signature: myProfile.signature,
+  })
   pushToast('已进入离线预览模式')
 }
 
 async function onLogout(): Promise<void> {
+  clearPersistedAuth()
   await defaultKit.logout()
   loggedInUser.value = ''
   offlineMode.value = false
@@ -303,6 +368,43 @@ async function onLogout(): Promise<void> {
   myProfile.signature = ''
   pushToast('已退出登录')
 }
+
+/** 网页刷新时自动从 localStorage 恢复登录态（真实模式自动向 server-demo 续签 IM Token） */
+onMounted(async () => {
+  const saved = loadPersistedAuth()
+  if (!saved || !saved.easemobUserId) return
+  if (saved.offlineMode) {
+    initDemoKit({ offlinePreview: true, toast: pushToast })
+    await defaultKit.login(saved.easemobUserId)
+    offlineMode.value = true
+    loggedInUser.value = saved.easemobUserId
+    myProfile.nickname = saved.nickname || saved.easemobUserId
+    myProfile.avatarUrl = saved.avatarUrl || ''
+    myProfile.signature = saved.signature || ''
+    return
+  }
+  if (!saved.sessionToken) return
+  submitting.value = true
+  try {
+    const [profile, renewed] = await Promise.all([
+      fetchMyProfile(saved.sessionToken),
+      renewEasemobToken(saved.sessionToken),
+    ])
+    setAuthTokens(renewed.token, saved.sessionToken)
+    initDemoKit({ offlinePreview: false, appKey: saved.appKey, toast: pushToast })
+    await defaultKit.login(profile.easemobUserId)
+    offlineMode.value = false
+    loggedInUser.value = profile.easemobUserId
+    myProfile.nickname = profile.nickname || profile.easemobUserId
+    myProfile.avatarUrl = profile.avatarUrl || ''
+    myProfile.signature = profile.signature || ''
+  } catch {
+    // sessionToken 已失效或服务不可用时清理缓存，回到登录页
+    clearPersistedAuth()
+  } finally {
+    submitting.value = false
+  }
+})
 </script>
 
 <style>

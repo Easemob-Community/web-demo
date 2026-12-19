@@ -113,9 +113,11 @@ export function initDemoKit(options: { offlinePreview?: boolean; appKey?: string
     },
   })
 
-  // 演示 1：通过 actions.extend 在加号面板追加自定义按钮，验证翻页与自定义点击
+  // 演示 1：Web 端移除拍照（camera）、保留图片/视频/文件，并通过 actions.extend 追加自定义按钮
   defaultKit.actions.extend(ActionListIds.composerPlus, (defaults) => [
-    ...defaults,
+    ...defaults
+      .filter((a) => a.id !== 'camera')
+      .map((a) => (a.id === 'image' ? { ...a, label: '图片' } : a)),
     {
       id: 'demo.redPacket',
       label: '红包',
