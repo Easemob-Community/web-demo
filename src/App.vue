@@ -65,6 +65,7 @@
         :kit="defaultKit"
         :layout="layoutMode"
         :theme-mode="themeMode"
+        :current-user="loggedInUser"
       />
     </main>
 
