@@ -33,38 +33,20 @@
       </div>
     </header>
 
-    <!-- 未登录：AppServer 登录/注册卡片 + 离线预览入口 -->
-    <main v-if="!loggedInUser" class="demo-auth-wrap">
-      <div class="demo-auth-card">
-        <h2>登录环信 IM</h2>
-        <p class="demo-auth-sub">注册与登录走 server-demo（SQLite 账号体系），登录后自动签发环信 5.x Token。</p>
-
-        <input v-model="username" type="text" class="demo-input" placeholder="用户名（如 alice）" />
-        <input
-          v-model="password"
-          type="password"
-          class="demo-input"
-          placeholder="密码（至少 6 位）"
-          @keydown.enter.prevent="onLogin"
-        />
-
-        <div v-if="authError" class="demo-error">{{ authError }}</div>
-
-        <div class="demo-auth-actions">
-          <button type="button" class="demo-btn demo-btn--primary" :disabled="submitting" @click="onLogin">
-            {{ submitting ? '登录中...' : '登录' }}
-          </button>
-          <button type="button" class="demo-btn" :disabled="submitting" @click="onRegister">
-            注册账号
-          </button>
-        </div>
-
-        <div class="demo-divider">或</div>
-        <button type="button" class="demo-btn demo-btn--soft" @click="onEnterOfflinePreview">
-          进入离线预览模式（免 server-demo）
-        </button>
-      </div>
-    </main>
+    <!-- 未登录：对齐设计稿 W1 / W1b 的标准登录与注册页面 -->
+    <AuthView
+      v-if="!loggedInUser"
+      :submitting="submitting"
+      :error="authError"
+      :app-key="defaultAppKey"
+      :layout-mode="layoutMode"
+      :theme-mode="themeMode"
+      @login="onLogin"
+      @register="onRegisterAndLogin"
+      @offline-preview="onEnterOfflinePreview"
+      @forgot-password="onForgotPassword"
+      @clear-error="authError = ''"
+    />
 
     <!-- 已登录：挂载 @emkit/vue KitHost -->
     <main v-else class="demo-kit-stage">
@@ -156,6 +138,7 @@
 // web-demo 主界面：演示 server-demo 登录注册、个人资料（昵称/头像/签名）修改、KitHost 挂载与 Toast 提示
 import { onMounted, reactive, ref } from 'vue'
 import { defaultKit, KitHost } from '@emkit/vue'
+import AuthView from './components/AuthView.vue'
 import { fetchMyProfile, loginAccount, registerAccount, renewEasemobToken, updateMyProfile } from './api'
 import { getSessionToken, initDemoKit, setAuthTokens, syncOwnInfoToSdk } from './kit-setup'
 
@@ -202,13 +185,21 @@ const PRESET_AVATARS = [
   { label: '靛蓝', url: 'https://api.dicebear.com/9.x/thumbs/svg?seed=indigo' },
 ]
 
-const username = ref('')
-const password = ref('')
+// 读取环境变量中的默认 AppKey，便于在登录/注册页底部展示
+const defaultAppKey =
+  (import.meta.env.VITE_EASEMOB_APP_KEY as string | undefined) || 'easemob-demo#support-ngi'
+
+// 认证错误提示文案
 const authError = ref('')
+// 认证表单提交中状态（防重复点击）
 const submitting = ref(false)
+// 当前已登录的环信用户 ID
 const loggedInUser = ref('')
+// 是否处于免后端离线预览模式
 const offlineMode = ref(false)
+// 布局模式：自适应 / 桌面端 / 移动端
 const layoutMode = ref<'auto' | 'desktop' | 'mobile'>('auto')
+// 主题模式：浅色 / 深色
 const themeMode = ref<'light' | 'dark'>('light')
 
 const myProfile = reactive({
@@ -287,52 +278,151 @@ async function onSaveProfile(): Promise<void> {
   }
 }
 
-async function onRegister(): Promise<void> {
-  authError.value = ''
-  if (!username.value.trim() || password.value.length < 6) {
-    authError.value = '请输入用户名与至少 6 位密码'
-    return
+/** 将服务端英文报错或网络异常统一转换为清晰的中文错误提示 */
+function formatAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  const lower = raw.toLowerCase()
+  if (lower.includes('username already exists')) {
+    return '该用户名已被注册，请直接登录或更换用户名'
   }
+  if (lower.includes('invalid username or password')) {
+    return '用户名或密码错误，请检查后重试'
+  }
+  if (lower.includes('username must be')) {
+    return '用户名仅支持 1-64 位字母、数字、下划线、点或连字符'
+  }
+  if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
+    return '无法连接 AppServer（http://localhost:3000），请确认 server-demo 已启动'
+  }
+  return raw || '操作失败，请稍后重试'
+}
+
+/** 点击忘记密码时给出清晰指引 */
+function onForgotPassword(): void {
+  pushToast('Demo 环境暂未开放自助找回，请通过 server-demo 重置或注册新账号')
+}
+
+/** 通用登录成功收尾逻辑：建立 SDK 会话、同步个人资料并按需写入 localStorage */
+async function completeRealLogin(params: {
+  easemobUserId: string
+  appKey: string
+  token: string
+  sessionToken: string
+  nickname: string
+  avatarUrl: string
+  signature: string
+  rememberMe: boolean
+  syncNicknameToSdk?: boolean
+}): Promise<void> {
+  // 写入内存态令牌并初始化 UIKit
+  setAuthTokens(params.token, params.sessionToken)
+  initDemoKit({ offlinePreview: false, appKey: params.appKey, toast: pushToast })
+  await defaultKit.login(params.easemobUserId)
+
+  // 更新当前用户与个人资料状态
+  offlineMode.value = false
+  loggedInUser.value = params.easemobUserId
+  myProfile.nickname = params.nickname || params.easemobUserId
+  myProfile.avatarUrl = params.avatarUrl || ''
+  myProfile.signature = params.signature || ''
+
+  // 注册时若填写了昵称，同步写入环信 SDK 自身属性
+  if (params.syncNicknameToSdk) {
+    await syncOwnInfoToSdk({
+      nickname: myProfile.nickname,
+      avatarUrl: myProfile.avatarUrl,
+      signature: myProfile.signature,
+    }).catch(() => {
+      // SDK 属性同步失败不阻断登录主流程
+    })
+  }
+
+  // 根据「保持登录状态」复选框决定是否持久化到 localStorage
+  if (params.rememberMe) {
+    savePersistedAuth({
+      offlineMode: false,
+      easemobUserId: params.easemobUserId,
+      appKey: params.appKey,
+      sessionToken: params.sessionToken,
+      nickname: myProfile.nickname,
+      avatarUrl: myProfile.avatarUrl,
+      signature: myProfile.signature,
+    })
+  } else {
+    clearPersistedAuth()
+  }
+}
+
+/** 注册并登录一键闭环：注册账号 -> 自动登录 -> 如有昵称则调用 PATCH /api/me 保存 */
+async function onRegisterAndLogin(payload: {
+  username: string
+  password: string
+  nickname: string
+  rememberMe: boolean
+}): Promise<void> {
+  authError.value = ''
   submitting.value = true
   try {
-    await registerAccount(username.value.trim(), password.value)
-    pushToast('注册成功，请点击登录')
+    // 第一步：向 server-demo 注册新账号
+    await registerAccount(payload.username, payload.password)
+    // 第二步：注册成功后自动调用登录换取 sessionToken 与环信 IM Token
+    const res = await loginAccount(payload.username, payload.password)
+
+    // 第三步：若用户填写了选填昵称，调用 PATCH /api/me 保存到 AppServer
+    let finalNickname = res.nickname || res.easemobUserId
+    let finalAvatarUrl = res.avatarUrl || ''
+    let finalSignature = res.signature || ''
+    const trimmedNickname = payload.nickname.trim()
+    if (trimmedNickname) {
+      const savedProfile = await updateMyProfile(res.sessionToken, { nickname: trimmedNickname })
+      finalNickname = savedProfile.nickname || trimmedNickname
+      finalAvatarUrl = savedProfile.avatarUrl || finalAvatarUrl
+      finalSignature = savedProfile.signature || finalSignature
+    }
+
+    // 第四步：建立环信 SDK 登录态并按需持久化
+    await completeRealLogin({
+      easemobUserId: res.easemobUserId,
+      appKey: res.appKey,
+      token: res.token,
+      sessionToken: res.sessionToken,
+      nickname: finalNickname,
+      avatarUrl: finalAvatarUrl,
+      signature: finalSignature,
+      rememberMe: payload.rememberMe,
+      syncNicknameToSdk: Boolean(trimmedNickname),
+    })
+    pushToast(`注册并登录成功：${myProfile.nickname}`)
   } catch (err) {
-    authError.value = err instanceof Error ? err.message : String(err)
+    authError.value = formatAuthError(err)
   } finally {
     submitting.value = false
   }
 }
 
-async function onLogin(): Promise<void> {
+/** 标准账号密码登录流程 */
+async function onLogin(payload: {
+  username: string
+  password: string
+  rememberMe: boolean
+}): Promise<void> {
   authError.value = ''
-  if (!username.value.trim() || !password.value) {
-    authError.value = '请输入用户名和密码'
-    return
-  }
   submitting.value = true
   try {
-    const res = await loginAccount(username.value.trim(), password.value)
-    setAuthTokens(res.token, res.sessionToken)
-    initDemoKit({ offlinePreview: false, appKey: res.appKey, toast: pushToast })
-    await defaultKit.login(res.easemobUserId)
-    offlineMode.value = false
-    loggedInUser.value = res.easemobUserId
-    myProfile.nickname = res.nickname || res.easemobUserId
-    myProfile.avatarUrl = res.avatarUrl || ''
-    myProfile.signature = res.signature || ''
-    savePersistedAuth({
-      offlineMode: false,
+    const res = await loginAccount(payload.username, payload.password)
+    await completeRealLogin({
       easemobUserId: res.easemobUserId,
       appKey: res.appKey,
+      token: res.token,
       sessionToken: res.sessionToken,
-      nickname: myProfile.nickname,
-      avatarUrl: myProfile.avatarUrl,
-      signature: myProfile.signature,
+      nickname: res.nickname || res.easemobUserId,
+      avatarUrl: res.avatarUrl || '',
+      signature: res.signature || '',
+      rememberMe: payload.rememberMe,
     })
     pushToast(`登录成功：${myProfile.nickname}`)
   } catch (err) {
-    authError.value = err instanceof Error ? err.message : String(err)
+    authError.value = formatAuthError(err)
   } finally {
     submitting.value = false
   }
@@ -417,7 +507,7 @@ body,
   margin: 0;
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  background: #f0f2ef;
+  background: #f2f5f4;
   color: #16201e;
 }
 .demo-shell {
@@ -481,33 +571,6 @@ body,
   color: #e5484d;
   border-color: #f3c6c8;
 }
-.demo-auth-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-.demo-auth-card {
-  width: 100%;
-  max-width: 380px;
-  padding: 24px;
-  border-radius: 16px;
-  background: #ffffff;
-  box-shadow: 0 10px 30px rgba(16, 36, 32, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.demo-auth-card h2 {
-  margin: 0;
-  font-size: 20px;
-}
-.demo-auth-sub {
-  margin: 0;
-  font-size: 13px;
-  color: #5a6663;
-}
 .demo-input,
 .demo-textarea {
   width: 100%;
@@ -516,22 +579,6 @@ body,
   border-radius: 8px;
   font-size: 14px;
   font-family: inherit;
-}
-.demo-error {
-  font-size: 12px;
-  color: #e5484d;
-}
-.demo-auth-actions {
-  display: flex;
-  gap: 8px;
-}
-.demo-auth-actions .demo-btn {
-  flex: 1;
-}
-.demo-divider {
-  text-align: center;
-  font-size: 12px;
-  color: #7e8c88;
 }
 .demo-kit-stage {
   flex: 1;
