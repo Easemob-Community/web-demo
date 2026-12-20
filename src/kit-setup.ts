@@ -26,6 +26,7 @@ import {
   type SdkClientLike,
 } from '@emkit/vue'
 import { renewEasemobToken, searchUsersOnServer } from './api'
+import LocationBubble from './components/LocationBubble.vue'
 
 /** 全局 Toast 回调，由 App.vue 注入 */
 export type ToastFn = (text: string) => void
@@ -140,6 +141,39 @@ export function initDemoKit(options: { offlinePreview?: boolean; appKey?: string
       },
     },
   ])
+
+  // 演示 1b：位置消息通过 beforeSend/afterReceive 写入 ext.thumbnailUrl，并用 registerRenderer 实现收发双端统一地图卡片渲染
+  const buildMockMapUrl = (lat: number, lng: number, name = '') =>
+    `http://localhost:3000/api/mock-map?lat=${lat}&lng=${lng}&name=${encodeURIComponent(name)}`
+
+  defaultKit.messages.beforeSend((msg) => {
+    if (msg.type === MessageType.Location && msg.location && !msg.ext?.thumbnailUrl) {
+      return {
+        ...msg,
+        ext: {
+          ...msg.ext,
+          thumbnailUrl: buildMockMapUrl(msg.location.latitude, msg.location.longitude, msg.location.name ?? ''),
+        },
+      }
+    }
+    return msg
+  })
+  defaultKit.messages.afterReceive((msg) => {
+    if (msg.type === MessageType.Location && msg.location && !msg.ext?.thumbnailUrl) {
+      return {
+        ...msg,
+        ext: {
+          ...msg.ext,
+          thumbnailUrl: buildMockMapUrl(msg.location.latitude, msg.location.longitude, msg.location.name ?? ''),
+        },
+      }
+    }
+    return msg
+  })
+  defaultKit.messages.registerRenderer(MessageType.Location, LocationBubble)
+  defaultKit.override(Ops.locationView, async ({ location }) => {
+    toast(`查看位置：${location.name ?? '位置'} (${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)})`)
+  })
 
   // 演示 2：监听 kit 各类事件并由宿主负责提示（kit 自身不弹 toast）
   defaultKit.events.on(EventNames.featureUnavailable, (payload) => {

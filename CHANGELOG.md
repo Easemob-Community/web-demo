@@ -1,5 +1,13 @@
 # 变更日志（CHANGELOG）
 
+## [0.1.7] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.1.7`
+- **修改内容**：
+  - 新增 `src/components/LocationBubble.vue` 并在 `src/kit-setup.ts` 通过 `beforeSend` / `afterReceive` / `registerRenderer(MessageType.Location, LocationBubble)` 实现发送方与接收方统一渲染位置地图缩略图卡片（加载 `ext.thumbnailUrl`）。
+
 ## [0.1.6] - 2026-12-20
 
 - **修改人**：dujiepeng
