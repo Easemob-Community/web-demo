@@ -63,6 +63,9 @@ export function ensureSdkClient(appKeyOverride?: string): SdkClientLike {
 
   const client = ChatClient.init({
     appKey,
+    // 登录后自动同步会话、好友与群组快照，并开启用户资料同步，确保通讯录展示真实好友昵称与头像
+    enableSyncData: ['conversation', 'contact', 'group'],
+    enableUserInfoSync: true,
     managers: [ChatManager, ContactManager, GroupManager, UserInfoManager, PushManager],
   })
   sdkClientInstance = client as unknown as SdkClientLike

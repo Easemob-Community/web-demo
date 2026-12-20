@@ -1,5 +1,13 @@
 # 变更日志（CHANGELOG）
 
+## [0.1.9] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.1.9`
+- **修改内容**：
+  - 修复 `src/kit-setup.ts` 中 `ChatClient.init` 未开启联系人与群组自动同步的问题：补充 `enableSyncData: ['conversation', 'contact', 'group']` 与 `enableUserInfoSync: true`，确保登录后自动同步真实好友列表、群组列表及用户昵称/头像资料。
+
 ## [0.1.8] - 2026-12-20
 
 - **修改人**：dujiepeng
