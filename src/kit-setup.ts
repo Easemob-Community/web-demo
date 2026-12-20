@@ -171,7 +171,8 @@ export function initDemoKit(options: { offlinePreview?: boolean; appKey?: string
     return msg
   })
   defaultKit.messages.registerRenderer(MessageType.Location, LocationBubble)
-  defaultKit.override(Ops.locationView, async ({ location }) => {
+  // 使用 intercept 拦截 location.view（避免与内置插件 builtin.location 的 override 所有权冲突）
+  defaultKit.intercept(Ops.locationView, async ({ location }) => {
     toast(`查看位置：${location.name ?? '位置'} (${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)})`)
   })
 
